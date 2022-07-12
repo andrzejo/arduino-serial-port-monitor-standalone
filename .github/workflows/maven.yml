@@ -22,9 +22,11 @@ jobs:
         java-version: '8'
         distribution: 'temurin'
         cache: maven
+    - name: Propagate version
+      run: mvn -Dbuild.setVersion=0.0.0 install
     - name: Build with Maven
       run: mvn -B package --file pom.xml
-      
+
     - name: "[Launcher Win] Setup dotnet"
       uses: actions/setup-dotnet@v2
       with:
@@ -33,7 +35,7 @@ jobs:
       run: dotnet restore launcher/win/
     - name: "[Launcher Win] Build"
       run: dotnet build launcher/win/
-    
+
     - uses: "marvinpinto/action-automatic-releases@latest"
       with:
           repo_token: "${{ secrets.GITHUB_TOKEN }}"
