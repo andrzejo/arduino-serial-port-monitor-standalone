@@ -17,9 +17,6 @@ import pl.andrzejo.aspm.gui.setting.device.*;
 import pl.andrzejo.aspm.settings.appsettings.AppSettingsFactory;
 import pl.andrzejo.aspm.settings.appsettings.items.device.TtyDeviceSetting;
 import pl.andrzejo.aspm.settings.appsettings.items.monitor.AutoOpenSetting;
-import pl.andrzejo.aspm.settings.appsettings.items.viewer.AddTimestampSetting;
-import pl.andrzejo.aspm.settings.appsettings.items.viewer.AutoscrollSetting;
-import pl.andrzejo.aspm.settings.appsettings.items.viewer.EscapeCharsSetting;
 import pl.andrzejo.aspm.settings.guihandlers.CheckBoxSettingsHandler;
 import pl.andrzejo.aspm.settings.guihandlers.ListSettingHandler;
 import pl.andrzejo.aspm.settings.types.DeviceConfig;
@@ -34,7 +31,6 @@ import java.awt.image.BufferedImage;
 
 import static pl.andrzejo.aspm.factory.BeanFactory.instance;
 import static pl.andrzejo.aspm.gui.util.ComponentListenerHandler.handleAction;
-import static pl.andrzejo.aspm.gui.util.ComponentListenerHandler.mouseClicked;
 
 public class DeviceSelectorPanel extends ContentPanel {
     private final TtyDeviceSetting setting;
@@ -45,7 +41,6 @@ public class DeviceSelectorPanel extends ContentPanel {
     private final JButton openBtn;
     private final JLabel picLabel;
     private final ApplicationEventBus eventBus;
-    private boolean isSettingsOpen;
 
     public DeviceSelectorPanel() {
         eventBus = instance(ApplicationEventBus.class);
@@ -92,23 +87,10 @@ public class DeviceSelectorPanel extends ContentPanel {
         line.add(dev);
 
         add(line, BorderLayout.WEST);
-        JPanel boxes = new JPanel();
-        boxes.setLayout(new GridLayout(2, 2));
-        JCheckBox escapeText = new JCheckBox("Escape special chars");
-        JCheckBox autoScroll = new JCheckBox("Auto scroll");
-        JCheckBox addTimestamp = new JCheckBox("Add timestamp");
 
-        boxes.add(autoScroll);
-        boxes.add(addTimestamp);
-        boxes.add(escapeText);
-        add(boxes);
-
-        setupTtySettingsPanel();
+        setupTtySettingsPanel(dev);
 
         handleCheckboxSetting(autoOpenBox, AppSettingsFactory.create(AutoOpenSetting.class));
-        handleCheckboxSetting(autoScroll, AppSettingsFactory.create(AutoscrollSetting.class));
-        handleCheckboxSetting(addTimestamp, AppSettingsFactory.create(AddTimestampSetting.class));
-        handleCheckboxSetting(escapeText, AppSettingsFactory.create(EscapeCharsSetting.class));
 
         setDeviceStatus(false);
         openBtn.addActionListener(handleAction((e) -> eventBus.post(new ToggleDeviceStatusEvent())));
@@ -127,11 +109,9 @@ public class DeviceSelectorPanel extends ContentPanel {
         picLabel.setToolTipText(hint);
     }
 
-    private void setupTtySettingsPanel() {
-        String[] labels = new String[]{"close device settings ▲", "open device settings ▼"};
-        JLabel openSettingsLbl = new JLabel(labels[1]);
-        openSettingsLbl.setForeground(Color.BLUE);
-        openSettingsLbl.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+    private void setupTtySettingsPanel(JPanel connectionPanel) {
+        JToggleButton settingsButton = new JToggleButton(getSettingsButtonText(false));
+        settingsButton.setToolTipText("Show or hide parity, data bits, stop bits and control lines");
 
         JPanel settingPanel = new JPanel();
         settingPanel.setVisible(false);
@@ -139,7 +119,7 @@ public class DeviceSelectorPanel extends ContentPanel {
         settingPanel.setBorder(border);
         settingPanel.setLayout(new BorderLayout(5, 5));
 
-        add(createLabeled("", openSettingsLbl), BorderLayout.EAST);
+        connectionPanel.add(createLabeled("", settingsButton));
         add(settingPanel, BorderLayout.SOUTH);
 
         JPanel devSettingsPanel = new JPanel();
@@ -159,15 +139,19 @@ public class DeviceSelectorPanel extends ContentPanel {
         settingPanel.add(devSettingsPanel, BorderLayout.WEST);
         settingPanel.add(resetBtnPanel, BorderLayout.EAST);
 
-        openSettingsLbl.addMouseListener(mouseClicked((e) -> {
-            isSettingsOpen = !isSettingsOpen;
-            settingPanel.setVisible(isSettingsOpen);
-            int index = isSettingsOpen ? 0 : 1;
-            String label = labels[index];
-            openSettingsLbl.setText(label);
-        }));
+        settingsButton.addActionListener(e -> {
+            boolean expanded = settingsButton.isSelected();
+            settingPanel.setVisible(expanded);
+            settingsButton.setText(getSettingsButtonText(expanded));
+            revalidate();
+            repaint();
+        });
 
         reset.addActionListener(handleAction((e) -> resetTtySettings()));
+    }
+
+    private static String getSettingsButtonText(boolean expanded) {
+        return expanded ? "Device settings  ▲" : "Device settings  ▼";
     }
 
     private void resetTtySettings() {

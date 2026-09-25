@@ -56,6 +56,7 @@ public class SendCommandPanel extends ContentPanel {
     private final JComboBox<String> commandEdit = new JComboBox<>();
     private final JTextField descriptionField = new JTextField();
     private final JButton sendBtn = new JButton("Send");
+    private final JButton editButton = new JButton("✎");
     private final JButton addButton = new JButton("+");
     private final JButton saveButton = new JButton("✔");
     private final JButton delButton = new JButton("\uD83D\uDDD1");
@@ -65,9 +66,13 @@ public class SendCommandPanel extends ContentPanel {
     private CommandItem editedItem;
 
     public SendCommandPanel() {
+        this(AppFiles.getAppConfigDir());
+    }
+
+    SendCommandPanel(File configDirectory) {
         serialization = instance(Serializer.class);
-        histFile = new File(AppFiles.getAppConfigDir(), "history.txt");
-        cmdFile = new File(AppFiles.getAppConfigDir(), "commands.json");
+        histFile = new File(configDirectory, "history.txt");
+        cmdFile = new File(configDirectory, "commands.json");
         commandListModel = instance(DefaultListModel.class);
         commandList = new JList<>(commandListModel);
         commandEdit.setEditable(true);
@@ -85,6 +90,7 @@ public class SendCommandPanel extends ContentPanel {
         upButton.setForeground(DARK_GREEN);
         downButton.setForeground(DARK_GREEN);
         saveButton.setForeground(Color.BLUE);
+        editButton.setForeground(Color.BLUE);
         delButton.setForeground(new Color(139, 0, 0));
 
         saveButton.setFont(font);
@@ -92,14 +98,18 @@ public class SendCommandPanel extends ContentPanel {
         downButton.setFont(font);
         upButton.setFont(font);
         delButton.setFont(font);
+        editButton.setFont(font);
+        editButton.getAccessibleContext().setAccessibleName("Edit selected command");
 
         addButton.setToolTipText("Add command");
+        editButton.setToolTipText("Edit selected command (F2). Escape cancels editing.");
         saveButton.setToolTipText("Save changes");
         delButton.setToolTipText("Delete selected");
         upButton.setToolTipText("Move command up");
         downButton.setToolTipText("Move command down");
 
         addButton.addActionListener(handleAction(this::addCommand));
+        editButton.addActionListener(e -> editSelectedCommand());
         saveButton.addActionListener(handleAction(this::updateCommand));
         delButton.addActionListener(handleAction(this::deleteCommand));
         upButton.addActionListener(handleAction(this::moveCommandUp));
@@ -108,6 +118,7 @@ public class SendCommandPanel extends ContentPanel {
         addButton.setEnabled(false);
         saveButton.setEnabled(false);
         delButton.setEnabled(false);
+        editButton.setEnabled(false);
 
         JPanel editorPanel = createEditorPanel(commandEdit, sendBtn, addButton, saveButton, descriptionField);
         commandList.setCellRenderer(cellRenderer);
@@ -119,6 +130,8 @@ public class SendCommandPanel extends ContentPanel {
         downButton.setEnabled(false);
 
         JPanel leftPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        leftPanel.add(editButton);
+        leftPanel.add(Box.createHorizontalStrut(8));
         leftPanel.add(delButton);
 
         JPanel rightPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
@@ -127,9 +140,6 @@ public class SendCommandPanel extends ContentPanel {
 
         movePanel.add(leftPanel, BorderLayout.WEST);
         movePanel.add(rightPanel, BorderLayout.EAST);
-
-        JScrollPane commandListScrollPane = new JScrollPane(commandList);
-        commandListScrollPane.setPreferredSize(new Dimension(280, 300));
 
         JScrollPane scroll = new JScrollPane(commandList);
         JPanel commandsPanel = new JPanel(new BorderLayout(5, 5));
@@ -169,17 +179,14 @@ public class SendCommandPanel extends ContentPanel {
                 .addDocumentListener(handleDocumentChange(e -> updateButtonsState()));
 
         commandList.addMouseListener(mouseClicked(e -> {
-            if (e.getClickCount() == 2) {
+            int index = commandList.locationToIndex(e.getPoint());
+            if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2
+                    && index >= 0 && commandList.getCellBounds(index, index).contains(e.getPoint())) {
                 if (isOnActivePlayIcon(e)) {
                     CommandItem cmd = commandList.getSelectedValue();
                     executeCommand(cmd);
                 } else {
-                    editedItem = commandList.getSelectedValue();
-                    cellRenderer.setEditIndex(commandList.getSelectedIndex());
-                    commandEdit.getEditor().setItem(editedItem.getCommand());
-                    descriptionField.setText(editedItem.getDescription());
-                    commandEdit.requestFocusInWindow();
-                    updateButtonsState();
+                    editSelectedCommand();
                 }
             }
         }));
@@ -191,6 +198,13 @@ public class SendCommandPanel extends ContentPanel {
         }));
 
         commandList.addListSelectionListener(this::valueChanged);
+        commandList.setToolTipText("Enter: send selected command. F2: edit. Escape: cancel editing.");
+        commandList.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "editCommand");
+        commandList.getActionMap().put("editCommand", handleAction(e -> editSelectedCommand()));
+        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancelEditing");
+        getActionMap().put("cancelEditing", handleAction(e -> exitEditing()));
 
         commandList
                 .addMouseMotionListener(mouseMoved(e -> {
@@ -215,6 +229,20 @@ public class SendCommandPanel extends ContentPanel {
                         executeCommand(cmd);
                     }
                 }));
+    }
+
+    private void editSelectedCommand() {
+        CommandItem selected = commandList.getSelectedValue();
+        if (selected == null) {
+            return;
+        }
+        editedItem = selected;
+        cellRenderer.setEditIndex(commandList.getSelectedIndex());
+        commandEdit.getEditor().setItem(selected.getCommand());
+        descriptionField.setText(selected.getDescription());
+        commandEdit.getEditor().getEditorComponent().requestFocusInWindow();
+        updateButtonsState();
+        commandList.repaint();
     }
 
     private void exitEditing() {
@@ -274,6 +302,7 @@ public class SendCommandPanel extends ContentPanel {
         addButton.setEnabled(notBlank || isNotBlank(command.getDescription()));
         saveButton.setEnabled(notBlank && editedItem != null);
         int index = commandList.getSelectedIndex();
+        editButton.setEnabled(index >= 0);
         if (index >= 0) {
             upButton.setEnabled(index > 0);
             downButton.setEnabled(index < commandListModel.size() - 1);
@@ -300,20 +329,16 @@ public class SendCommandPanel extends ContentPanel {
             commandList.ensureIndexIsVisible(index);
             saveCommands();
         }
-        editedItem = null;
-        cellRenderer.setEditIndex(-1);
-
-        repaintList();
+        exitEditing();
     }
 
     private void deleteCommand(ActionEvent actionEvent) {
         int index = commandList.getSelectedIndex();
         if (index >= 0) {
             commandListModel.remove(index);
-            editedItem = null;
             saveCommands();
         }
-        repaintList();
+        exitEditing();
     }
 
     private void repaintList() {
@@ -336,7 +361,7 @@ public class SendCommandPanel extends ContentPanel {
     }
 
     private void executeCommand(CommandItem cmd) {
-        if (!cmd.getCommand().isEmpty()) {
+        if (cmd != null && !cmd.getCommand().isEmpty()) {
             String lineEnding = getLineEnding();
             instance(ApplicationEventBus.class).post(new ExecuteCommandEvent(cmd, lineEnding));
             addToHistory(cmd.getCommand());

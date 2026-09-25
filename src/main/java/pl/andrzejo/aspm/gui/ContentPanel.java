@@ -58,7 +58,9 @@ public class ContentPanel extends JPanel {
         JPanel panel = new JPanel();
         GridLayout layout = new GridLayout(2, 1);
         panel.setLayout(layout);
-        panel.add(setComponentName(new JLabel(label), label));
+        JLabel fieldLabel = new JLabel(label);
+        fieldLabel.setLabelFor(component);
+        panel.add(setComponentName(fieldLabel, label));
         panel.add(component);
         return panel;
     }

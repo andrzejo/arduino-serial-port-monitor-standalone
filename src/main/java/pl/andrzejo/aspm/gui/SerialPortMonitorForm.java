@@ -24,8 +24,8 @@ import pl.andrzejo.aspm.factory.BeanFactory;
 import pl.andrzejo.aspm.gui.cmd.SendCommandPanel;
 import pl.andrzejo.aspm.gui.viewer.MessagesViewer;
 import pl.andrzejo.aspm.gui.viewer.model.Message;
-import pl.andrzejo.aspm.settings.appsettings.AppSettingsFactory;
 import pl.andrzejo.aspm.settings.appsettings.items.monitor.WindowPositionSetting;
+import pl.andrzejo.aspm.settings.appsettings.items.viewer.CommandsPanelVisibleSetting;
 import pl.andrzejo.aspm.settings.appsettings.items.viewer.WindowAlwaysOnTopSetting;
 import pl.andrzejo.aspm.utils.Images;
 import pl.andrzejo.aspm.utils.Sleeper;
@@ -41,6 +41,7 @@ import static org.apache.commons.lang.StringUtils.isBlank;
 import static org.apache.commons.lang.StringUtils.isNotBlank;
 import static pl.andrzejo.aspm.factory.BeanFactory.instance;
 import static pl.andrzejo.aspm.gui.util.ComponentListenerHandler.*;
+import static pl.andrzejo.aspm.settings.appsettings.AppSettingsFactory.create;
 
 public class SerialPortMonitorForm {
     private final JFrame mainFrame;
@@ -49,8 +50,8 @@ public class SerialPortMonitorForm {
     private JLabel statusLabel;
 
     public SerialPortMonitorForm() {
-        WindowPositionSetting sizeSetting = AppSettingsFactory.create(WindowPositionSetting.class);
-        WindowAlwaysOnTopSetting alwaysOnTop = AppSettingsFactory.create(WindowAlwaysOnTopSetting.class);
+        WindowPositionSetting sizeSetting = create(WindowPositionSetting.class);
+        WindowAlwaysOnTopSetting alwaysOnTop = create(WindowAlwaysOnTopSetting.class);
         ApplicationEventBus eventBus = instance(ApplicationEventBus.class);
         eventBus.register(this);
 
@@ -71,16 +72,22 @@ public class SerialPortMonitorForm {
 
         centerPanel.add(new MonitorSettingsPanel(), BorderLayout.SOUTH);
 
-        mainFrame.getContentPane().add(centerPanel, BorderLayout.CENTER);
-        mainFrame.getContentPane().add(sendCommandPanel, BorderLayout.EAST);
+        centerPanel.setMinimumSize(new Dimension(250, 150));
+        sendCommandPanel.setMinimumSize(new Dimension(280, 150));
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, centerPanel, sendCommandPanel);
+        splitPane.setResizeWeight(1.0);
+        splitPane.setContinuousLayout(true);
+        splitPane.setBorder(null);
+        mainFrame.getContentPane().add(splitPane, BorderLayout.CENTER);
 
         JPanel statusPanel = new JPanel();
-        setupStatusPanel(statusPanel);
+        setupStatusPanel(statusPanel, alwaysOnTop, splitPane);
 
         mainFrame.getContentPane().add(statusPanel, BorderLayout.SOUTH);
         mainFrame.pack();
         Rectangle r = sizeSetting.get();
         mainFrame.setBounds(r);
+        splitPane.setDividerLocation(Math.max(250, r.width - 330));
         mainFrame.addComponentListener(handleMoved(e -> sizeSetting.set(mainFrame.getBounds())));
         mainFrame.addWindowListener(handleWindowClosed((e) -> {
             applicationOnExitCleanup();
@@ -100,7 +107,8 @@ public class SerialPortMonitorForm {
         }
     }
 
-    private void setupStatusPanel(JPanel statusPanel) {
+    private void setupStatusPanel(JPanel statusPanel, WindowAlwaysOnTopSetting alwaysOnTopSetting,
+                                  JSplitPane splitPane) {
         JPanel contentPanel = new JPanel();
         contentPanel.setBorder(new EmptyBorder(0, 4, 4, 4));
         contentPanel.setLayout(new BorderLayout());
@@ -108,7 +116,17 @@ public class SerialPortMonitorForm {
         JLabel about = new JLabel("about app");
         statusLabel = new JLabel();
 
-        contentPanel.add(about, BorderLayout.EAST);
+        JCheckBox alwaysOnTop = new JCheckBox("Always on top", alwaysOnTopSetting.get());
+        alwaysOnTop.addActionListener(e -> {
+            boolean selected = alwaysOnTop.isSelected();
+            alwaysOnTopSetting.set(selected);
+            instance(ApplicationEventBus.class).post(new WindowAlwaysOnTopEvent(selected));
+        });
+        JPanel windowActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 4));
+        windowActions.add(new CommandsPanelToggle(splitPane, create(CommandsPanelVisibleSetting.class)));
+        windowActions.add(alwaysOnTop);
+        windowActions.add(about);
+        contentPanel.add(windowActions, BorderLayout.EAST);
         contentPanel.add(statusLabel, BorderLayout.WEST);
 
         about.setForeground(Color.BLUE);

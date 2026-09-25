@@ -11,7 +11,6 @@ import org.apache.commons.lang.StringUtils;
 import pl.andrzejo.aspm.eventbus.ApplicationEventBus;
 import pl.andrzejo.aspm.eventbus.events.gui.ClearMonitorOutputEvent;
 import pl.andrzejo.aspm.eventbus.events.gui.FontChangedEvent;
-import pl.andrzejo.aspm.eventbus.events.gui.WindowAlwaysOnTopEvent;
 import pl.andrzejo.aspm.settings.appsettings.AppSettingsFactory;
 import pl.andrzejo.aspm.settings.appsettings.items.viewer.*;
 
@@ -22,7 +21,6 @@ import java.awt.font.FontRenderContext;
 import java.awt.geom.Rectangle2D;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static pl.andrzejo.aspm.factory.BeanFactory.instance;
@@ -35,13 +33,16 @@ public class MonitorSettingsPanel extends ContentPanel {
     private String fontName;
 
     public MonitorSettingsPanel() {
-        setLayout(new BorderLayout(10, 10));
-        setBorder(new EmptyBorder(0, 10, 0, 10));
+        setLayout(new BorderLayout(10, 4));
+        setBorder(new EmptyBorder(4, 10, 4, 10));
+        add(createViewOptions(), BorderLayout.NORTH);
 
-        JPanel btnPanel = new JPanel();
+        JPanel outputPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
         JButton clear = new JButton("Clear output");
-        btnPanel.add(clear);
-        add(btnPanel, BorderLayout.WEST);
+        outputPanel.add(clear);
+        JPanel outputContainer = new JPanel(new BorderLayout());
+        outputContainer.add(outputPanel, BorderLayout.SOUTH);
+        add(outputContainer, BorderLayout.WEST);
         clear.addActionListener(handleAction((e) -> instance(ApplicationEventBus.class).post(new ClearMonitorOutputEvent())));
 
         JPanel fontPanel = new JPanel();
@@ -59,25 +60,26 @@ public class MonitorSettingsPanel extends ContentPanel {
 
         setupFontCombo(fontsCombo);
 
-        JCheckBox alwaysOnTop = new JCheckBox("Always on top");
-        Consumer<Boolean> onTopHandler = (s) -> eventBus.post(new WindowAlwaysOnTopEvent(s));
-        handleCheckboxSetting(alwaysOnTop, AppSettingsFactory.create(WindowAlwaysOnTopSetting.class), onTopHandler);
+        add(fontPanel, BorderLayout.EAST);
+    }
 
+    private JPanel createViewOptions() {
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        JCheckBox autoScroll = new JCheckBox("Auto scroll");
+        JCheckBox addTimestamp = new JCheckBox("Add timestamp");
+        JCheckBox escapeText = new JCheckBox("Escape special chars");
+        handleCheckboxSetting(autoScroll, AppSettingsFactory.create(AutoscrollSetting.class));
+        handleCheckboxSetting(addTimestamp, AppSettingsFactory.create(AddTimestampSetting.class));
+        handleCheckboxSetting(escapeText, AppSettingsFactory.create(EscapeCharsSetting.class));
+        panel.add(autoScroll);
+        panel.add(addTimestamp);
+        panel.add(escapeText);
         JCheckBox saveToFile = new JCheckBox("Save log to file");
         handleCheckboxSetting(saveToFile, AppSettingsFactory.create(SaveLogToFile.class));
-
-        JPanel checkboxesPanel = new JPanel();
-        checkboxesPanel.setLayout(new BoxLayout(checkboxesPanel, BoxLayout.Y_AXIS));
-
-        checkboxesPanel.add(alwaysOnTop);
-        checkboxesPanel.add(saveToFile);
-
-        JPanel settingsPanel = new JPanel();
-        settingsPanel.add(fontPanel);
-        settingsPanel.add(Box.createHorizontalStrut(10));
-        settingsPanel.add(checkboxesPanel);
-
-       add(settingsPanel, BorderLayout.EAST);
+        JPanel row = new JPanel(new BorderLayout(10, 0));
+        row.add(panel, BorderLayout.WEST);
+        row.add(saveToFile, BorderLayout.EAST);
+        return row;
     }
 
     private void setupFontSizeSpinner(JSpinner fontSizeSpinner) {
