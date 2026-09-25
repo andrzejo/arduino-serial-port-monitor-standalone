@@ -119,37 +119,49 @@ public class Serial2 implements Closeable {
             version = decoderVersion;
         }
         int offset = 0;
-        while (true) {
+        boolean more;
+        do {
             char[] chars;
-            boolean more;
             synchronized (this) {
                 if (shutdownRequested || version != decoderVersion) {
                     return;
                 }
-                int toCopy = Math.min(bytes.length - offset, inByteBuffer.remaining());
-                inByteBuffer.put(bytes, offset, toCopy);
-                offset += toCopy;
-                inByteBuffer.flip();
-                int beforeDecode = inByteBuffer.remaining();
-                CoderResult result = decoder.decode(inByteBuffer, outCharBuffer, false);
-                boolean consumed = inByteBuffer.remaining() < beforeDecode;
-                inByteBuffer.compact();
-                outCharBuffer.flip();
-                chars = new char[outCharBuffer.remaining()];
-                outCharBuffer.get(chars);
-                outCharBuffer.clear();
+                int copied = appendInput(bytes, offset);
+                offset += copied;
+                int bufferedBytes = inByteBuffer.position();
+                CoderResult result = decodeBufferedInput();
+                boolean consumed = inByteBuffer.position() < bufferedBytes;
+                chars = takeDecodedChars();
                 more = offset < bytes.length || result.isOverflow();
-                if (more && toCopy == 0 && !consumed && chars.length == 0) {
+                if (more && copied == 0 && !consumed && chars.length == 0) {
                     throw new IllegalStateException("Serial decoder cannot make progress");
                 }
             }
             if (chars.length > 0) {
                 message(chars, chars.length);
             }
-            if (!more) {
-                return;
-            }
-        }
+        } while (more);
+    }
+
+    private int appendInput(byte[] bytes, int offset) {
+        int count = Math.min(bytes.length - offset, inByteBuffer.remaining());
+        inByteBuffer.put(bytes, offset, count);
+        return count;
+    }
+
+    private CoderResult decodeBufferedInput() {
+        inByteBuffer.flip();
+        CoderResult result = decoder.decode(inByteBuffer, outCharBuffer, false);
+        inByteBuffer.compact();
+        return result;
+    }
+
+    private char[] takeDecodedChars() {
+        outCharBuffer.flip();
+        char[] chars = new char[outCharBuffer.remaining()];
+        outCharBuffer.get(chars);
+        outCharBuffer.clear();
+        return chars;
     }
 
     protected void message(char[] buff, int length) {
@@ -161,18 +173,23 @@ public class Serial2 implements Closeable {
             throw new SerialException("Serial port is closed");
         }
         int offset = 0;
-        try {
-            while (offset < bytes.length) {
-                int written = port.write(bytes, bytes.length - offset, offset);
-                if (written <= 0) {
-                    throw new SerialException("Serial write failed after " + offset + " of " + bytes.length
-                            + " bytes (result: " + written + ")");
-                }
-                offset += written;
-            }
-        } catch (RuntimeException e) {
-            throw new SerialException("Serial write failed after " + offset + " of " + bytes.length + " bytes", e);
+        while (offset < bytes.length) {
+            offset += writeChunk(bytes, offset);
         }
+    }
+
+    private int writeChunk(byte[] bytes, int offset) throws SerialException {
+        String failureMessage = "Serial write failed after " + offset + " of " + bytes.length + " bytes";
+        int written;
+        try {
+            written = port.write(bytes, bytes.length - offset, offset);
+        } catch (RuntimeException e) {
+            throw new SerialException(failureMessage, e);
+        }
+        if (written <= 0) {
+            throw new SerialException(failureMessage + " (result: " + written + ")");
+        }
+        return written;
     }
 
     public void write(String text) throws SerialException {
@@ -226,11 +243,19 @@ public class Serial2 implements Closeable {
     }
 
     private IOException safeClosePort(Port portToClose) {
+        boolean closed;
         try {
-            closePort(portToClose);
-        } catch (IOException closeFailure) {
-            return closeFailure;
+            closed = portToClose.close();
+        } catch (RuntimeException e) {
+            return new IOException("Failed to close serial port", e);
         }
+        if (!closed) {
+            return new IOException("Failed to close serial port: port refused to close");
+        }
+        synchronized (this) {
+            port = null;
+        }
+        log.info("Serial port closed.");
         return null;
     }
 
@@ -253,22 +278,6 @@ public class Serial2 implements Closeable {
         shutdownRequested = true;
         closing = true;
         return port;
-    }
-
-    private void closePort(Port portToClose) throws IOException {
-        boolean closed;
-        try {
-            closed = portToClose.close();
-        } catch (RuntimeException e) {
-            throw new IOException("Failed to close serial port", e);
-        }
-        if (!closed) {
-            throw new IOException("Failed to close serial port: port refused to close");
-        }
-        synchronized (this) {
-            port = null;
-        }
-        log.info("Serial port closed.");
     }
 
     public synchronized void setCharset(Charset charset) {
